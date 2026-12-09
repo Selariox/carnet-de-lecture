@@ -247,7 +247,10 @@ async function startApp(uid){
   UID=uid;LK='carnet-'+uid;sync='Connexion…';
   try{const r=localStorage.getItem(LK);D=r?JSON.parse(r):{books:[]};if(!Array.isArray(D.books))D={books:[]}}catch(e){D={books:[]}}
   try{ED=new Set(JSON.parse(localStorage.getItem(LK+'-ed')||'[]'));DEL=new Set(JSON.parse(localStorage.getItem(LK+'-del')||'[]'))}catch(e){}
-  col=makeCol();V={s:'shelf'};anim=true;render();
+  col=makeCol();V={s:'shelf'};
+  try{const v=JSON.parse(sessionStorage.getItem('carnet-view-'+uid)||'null'),b=v&&D.books.find(x=>x.id===v.b);
+    if(b&&(v.s==='book'||(v.s==='read'&&b.epub)||(v.s==='chapter'&&b.chapters.some(c=>c.id===v.c))))V=v.s==='chapter'?{s:'chapter',b:v.b,c:v.c}:{s:v.s,b:v.b}}catch(e){}
+  anim=true;render();if(V.s==='read')startReader();
   await sync_();
 }
 function showLogin(msg){
@@ -275,7 +278,7 @@ async function init(){
   const{data:{session}}=await sb.auth.getSession();
   if(session)startApp(session.user.id);else showLogin();
 }
-function doOut(){closeReader();
+function doOut(){closeReader();try{sessionStorage.removeItem('carnet-view-'+UID)}catch(e){}
   try{localStorage.removeItem(LK);localStorage.removeItem(LK+'-ed');localStorage.removeItem(LK+'-del')}catch(e){}
   const x=sb;D={books:[]};ED=new Set();DEL=new Set();UID=null;col=null;
   x.auth.signOut().finally(()=>showLogin());
@@ -433,6 +436,7 @@ function render(){
     count();window.scrollTo(0,0);
   }
   anim=false;
+  if(UID)try{sessionStorage.setItem('carnet-view-'+UID,JSON.stringify(V))}catch(e){}
 }
 function rend(){
   const a=$('#app');
