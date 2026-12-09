@@ -249,7 +249,7 @@ function importData(txt){
   src.forEach(ib=>{
     if(!ib||!ib.title)return;
     let b=D.books.find(x=>x.id===ib.id);
-    if(!b){b={id:ib.id||uid(),title:ib.title,author:ib.author||'',genre:ib.genre||'',date:ib.date||'',cover:ib.cover||'',color:ib.color||COL[D.books.length%COL.length],rating:ib.rating||0,review:ib.review||'',chapters:[]};D.books.push(b);pb(b);nbk++}
+    if(!b){b={id:ib.id||uid(),added:ib.added||0,title:ib.title,author:ib.author||'',genre:ib.genre||'',date:ib.date||'',cover:ib.cover||'',color:ib.color||COL[D.books.length%COL.length],rating:ib.rating||0,review:ib.review||'',chapters:[]};D.books.push(b);pb(b);nbk++}
     (ib.chapters||[]).forEach(ic=>{
       if(b.chapters.some(x=>x.id===ic.id))return;
       const leg=[['ideas','Idées clés'],['q','Questions'],['notes','Notes'],['text','Notes']].filter(([k])=>ic[k]).map(([k,t])=>`${t} :\n${ic[k]}`).join('\n\n');
@@ -261,25 +261,29 @@ function importData(txt){
   toast(nbk||nch?`Importé : ${nbk} livre${nbk>1?'s':''}, ${nch} chapitre${nch>1?'s':''}.`:'Rien de nouveau à importer : tout était déjà présent.');
 }
 function cover(b){return `<div class="cv" style="background:${b.color}">${b.cover?`<img src="${b.cover}" alt="Couverture de ${esc(b.title)}">`:`<b>${esc(b.title)}</b><i>${esc(b.author)}</i>`}</div>`}
+const EN='En cours de lecture';
 function groups(){
-  const k={date:b=>b.date?b.date.slice(0,4):'Sans date',author:b=>b.author||'Auteur inconnu',genre:b=>b.genre||'Sans genre',alpha:b=>(b.title[0]||'#').toUpperCase()}[G];
+  const k={date:b=>b.date?b.date.slice(0,4):EN,author:b=>b.author||'Auteur inconnu',genre:b=>b.genre||'Sans genre',alpha:b=>(b.title[0]||'#').toUpperCase()}[G];
   const m={};D.books.forEach(b=>(m[k(b)]??=[]).push(b));
-  const ks=Object.keys(m).sort((a,b)=>a.localeCompare(b,'fr'));if(G==='date')ks.reverse();
-  ks.forEach(x=>m[x].sort((a,b)=>G==='date'?(b.date||'').localeCompare(a.date||''):a.title.localeCompare(b.title,'fr')));
+  const ks=Object.keys(m).sort((a,b)=>G==='date'?(a===EN?-1:b===EN?1:b.localeCompare(a)):a.localeCompare(b,'fr'));
+  const cmp=(a,b)=>a.title.localeCompare(b.title,'fr');
+  ks.forEach(x=>m[x].sort((a,b)=>G!=='date'?cmp(a,b):((x===EN?(a.added||0)-(b.added||0):(b.date||'').localeCompare(a.date||''))||cmp(a,b))));
   return ks.map(x=>[x,m[x]]);
 }
 function stats(){
   const bs=D.books;if(!bs.length)return '';
+  const lus=bs.filter(b=>b.date),enc=bs.length-lus.length;
   const ch=bs.reduce((a,b)=>a+b.chapters.filter(filled).length,0),tot=bs.reduce((a,b)=>a+b.chapters.length,0);
-  const rated=bs.filter(b=>b.rating),avg=rated.length?rated.reduce((a,b)=>a+b.rating,0)/rated.length:0;
+  const rated=lus.filter(b=>b.rating),avg=rated.length?rated.reduce((a,b)=>a+b.rating,0)/rated.length:0;
   const yr=String(new Date().getFullYear()),ty=bs.filter(b=>b.date&&b.date.slice(0,4)===yr).length;
-  const top=f=>{const m={};bs.forEach(b=>{const k=f(b);if(k)m[k]=(m[k]||0)+1});const e=Object.entries(m).sort((a,z)=>z[1]-a[1]||a[0].localeCompare(z[0],'fr'))[0];return e&&e[1]>=2?e:null};
-  const au=top(b=>b.author),ge=top(b=>b.genre),fav=bs.filter(b=>b.rating===5).length;
+  const top=f=>{const m={};lus.forEach(b=>{const k=f(b);if(k)m[k]=(m[k]||0)+1});const e=Object.entries(m).sort((a,z)=>z[1]-a[1]||a[0].localeCompare(z[0],'fr'))[0];return e&&e[1]>=2?e:null};
+  const au=top(b=>b.author),ge=top(b=>b.genre),fav=lus.filter(b=>b.rating===5).length;
   const years={};bs.forEach(b=>{if(b.date){const y=b.date.slice(0,4);years[y]=(years[y]||0)+1}});
   const ys=Object.keys(years).sort().slice(-6),mx=Math.max(1,...ys.map(y=>years[y]));
   const facts=[au&&`Auteur le plus lu : ${esc(au[0])} (${au[1]} livres)`,ge&&`Genre favori : ${esc(ge[0])} (${ge[1]} livres)`,fav&&`${fav} coup${fav>1?'s':''} de cœur`].filter(Boolean);
   return `<div class="stats">
-    <div class="stat"><b class="num" data-n="${bs.length}">${bs.length}</b><small>livre${bs.length>1?'s':''} lu${bs.length>1?'s':''}</small></div>
+    <div class="stat"><b class="num" data-n="${lus.length}">${lus.length}</b><small>livre${lus.length>1?'s':''} lu${lus.length>1?'s':''}</small></div>
+    ${enc?`<div class="stat"><b class="num" data-n="${enc}">${enc}</b><small>livre${enc>1?'s':''} en cours</small></div>`:''}
     <div class="stat"><b class="num" data-n="${ch}">${ch}</b><small>chapitre${ch>1?'s':''} annoté${ch>1?'s':''} sur ${tot}</small></div>
     <div class="stat">${avg?`<b class="num" data-n="${avg}" data-d="1">${avg.toFixed(1).replace('.',',')}</b>`:`<b class="v">–</b>`}<small>note moyenne sur 5</small></div>
     <div class="stat"><b class="num" data-n="${ty}">${ty}</b><small>livre${ty>1?'s':''} en ${yr}</small></div>
@@ -308,7 +312,7 @@ function rend(){
   if(V.s==='shelf'){
     document.documentElement.style.setProperty('--bc','#5b3fd1');
     const seg=[['date','Ordre de lecture'],['author','Auteur'],['genre','Genre'],['alpha','A–Z']].map(([k,l])=>`<button data-a="grp" data-k="${k}" aria-pressed="${G===k}">${l}</button>`).join('');
-    a.innerHTML=`<h1>Ma bibliothèque</h1><p class="sub">${D.books.length} livre${D.books.length>1?'s':''} lu${D.books.length>1?'s':''} · <span class="ui">${esc(sync||'Connexion…')}</span> · <button class="lnk" data-a="out">Se déconnecter</button></p>${stats()}
+    a.innerHTML=`<h1>Ma bibliothèque</h1><p class="sub">${(n=>`${n} livre${n>1?'s':''} lu${n>1?'s':''}`)(D.books.filter(b=>b.date).length)}${D.books.some(b=>!b.date)?` · ${D.books.filter(b=>!b.date).length} en cours`:''} · <span class="ui">${esc(sync||'Connexion…')}</span> · <button class="lnk" data-a="out">Se déconnecter</button></p>${stats()}
     <div class="bar"><div class="seg">${seg}</div><div><button class="btn" data-a="exp">Sauvegarder</button> <button class="btn" data-a="imp">Importer</button> <button class="btn p" data-a="add">Ajouter un livre</button></div></div>`+
     (D.books.length?groups().map(([g,l])=>`<h2>${esc(g)}</h2><div class="shelf">${l.map(b=>`<button class="bk" data-a="open" data-id="${b.id}" style="--bc:${b.color}">${cover(b)}<small>${esc(b.title)}<br>${esc(b.author)}${b.rating?`<br><span class="hearts">${hearts(b.rating)}</span>`:''}</small></button>`).join('')}</div>`).join(''):`<div class="empty">Ta bibliothèque est vide. Ajoute ton premier livre pour commencer ton carnet.</div>`);
   }else if(V.s==='book'){
@@ -362,7 +366,7 @@ function form(b){
   $('#f').onsubmit=()=>{
     const v={title:$('#t').value.trim(),author:$('#au').value.trim(),genre:$('#ge').value.trim(),date:$('#da').value,cover:d.dataset.cover,color:d.dataset.color||COL[D.books.length%COL.length]};
     let nb=b;
-    if(b)Object.assign(b,v);else{nb={id:uid(),rating:0,review:'',chapters:[],...v};nb.chapters=($('#cl').value.split('\n').map(x=>x.trim()).filter(Boolean)).map(t=>({id:uid(),title:t,mood:0,sum:'',chars:'',quotes:''}));D.books.push(nb)}
+    if(b)Object.assign(b,v);else{nb={id:uid(),added:Date.now(),rating:0,review:'',chapters:[],...v};nb.chapters=($('#cl').value.split('\n').map(x=>x.trim()).filter(Boolean)).map(t=>({id:uid(),title:t,mood:0,sum:'',chars:'',quotes:''}));D.books.push(nb)}
     pb(nb);if(!b)nb.chapters.forEach(c=>pc(nb,c));render();
   };
 }
