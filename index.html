@@ -113,6 +113,7 @@ dialog[open]::backdrop{animation:fadein .25s}
 #net{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));max-width:560px;margin:0 auto;background:#b3261e;color:#fff;border-radius:12px;padding:12px 16px;font:.9rem 'Instrument Sans',sans-serif;z-index:20;box-shadow:0 8px 24px -8px rgba(0,0,0,.5)}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:99px;padding:10px 18px;font:.9rem 'Instrument Sans',sans-serif;z-index:20;transition:opacity .3s;max-width:90vw}
 #toast[hidden],#net[hidden]{display:none}
+#rd{height:70vh;height:70dvh;min-height:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 </style>
 </head>
 <body>
@@ -121,6 +122,7 @@ dialog[open]::backdrop{animation:fadein .25s}
 <div id="net" role="alert" hidden>⚠ Des modifications ne sont pas encore enregistrées sur ton compte. Elles sont gardées sur cet appareil, nouvelle tentative en cours. Ne ferme pas la page tout de suite.</div>
 <div id="toast" role="status" hidden></div>
 <input type="file" id="imp" accept=".json,application/json" hidden>
+<input type="file" id="epf" accept=".epub,application/epub+zip" hidden>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.4/dist/umd/supabase.js"></script>
 <script>
 /* ===== À REMPLIR : les deux valeurs de Supabase (Project Settings > API) ===== */
@@ -200,7 +202,7 @@ function resend(){
   });
   [...DEL].forEach(id=>pdel(id));
 }
-const typing=()=>V.s==='chapter'&&(PEND||document.activeElement?.tagName==='TEXTAREA');
+const typing=()=>V.s==='read'||V.s==='chapter'&&(PEND||document.activeElement?.tagName==='TEXTAREA');
 async function sync_(){
   try{await pull();sync='Synchronisé sur ton compte';resend()}
   catch(e){sync='Hors connexion : données de cet appareil'}
@@ -238,7 +240,7 @@ async function init(){
   const{data:{session}}=await sb.auth.getSession();
   if(session)startApp(session.user.id);else showLogin();
 }
-function doOut(){
+function doOut(){closeReader();
   try{localStorage.removeItem(LK);localStorage.removeItem(LK+'-ed');localStorage.removeItem(LK+'-del')}catch(e){}
   const x=sb;D={books:[]};ED=new Set();DEL=new Set();UID=null;col=null;
   x.auth.signOut().finally(()=>showLogin());
@@ -268,6 +270,48 @@ function dates(b){
   if(b.date)return ' · lu le '+fd(b.date);
   return '';
 }
+/* ===== EPUB (stockage privé Supabase + lecteur epub.js chargé à la demande) ===== */
+let RD=null,FS=100;try{FS=+localStorage.getItem('carnet-fs')||100}catch(e){}
+const epath=b=>UID+'/'+b.id+'.epub';
+function loadEpub(){
+  if(window.ePub)return Promise.resolve();
+  const add=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('Bibliothèque indisponible'));document.head.appendChild(s)});
+  return add('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js').then(()=>add('https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js'));
+}
+function closeReader(){
+  if(!RD)return;const x=RD;RD=null;clearTimeout(x.t);
+  if(x.dirty){const b=book();if(b)pb(b)}
+  try{x.r.destroy();x.bk.destroy()}catch(e){}
+}
+async function startReader(){
+  const b=book(),st=$('#rs');
+  try{
+    await loadEpub();
+    const{data,error}=await sb.storage.from('epubs').download(epath(b));if(error)throw error;
+    if(V.s!=='read'||V.b!==b.id)return;
+    const bk=ePub(await data.arrayBuffer()),r=bk.renderTo('rd',{width:'100%',height:'100%',flow:'paginated',spread:'none'});
+    const cs=getComputedStyle(document.documentElement),g=v=>cs.getPropertyValue(v).trim();
+    r.themes.default({body:{background:g('--card')+' !important',color:g('--ink')+' !important','font-family':'Georgia,serif !important','line-height':'1.6 !important'},a:{color:g('--acc')+' !important'},img:{'max-width':'100% !important'}});
+    r.themes.fontSize(FS+'%');
+    RD={bk,r,t:0,dirty:false};
+    r.on('relocated',l=>{const c=l.start&&l.start.cfi,k=book();if(!c||!k||c===k.epubPos||!RD)return;k.epubPos=c;RD.dirty=true;clearTimeout(RD.t);RD.t=setTimeout(()=>{if(RD){RD.dirty=false;const q=book();if(q)pb(q)}},1500)});
+    let x0=0;r.on('touchstart',e=>{x0=e.changedTouches[0].screenX});
+    r.on('touchend',e=>{const d=e.changedTouches[0].screenX-x0;if(Math.abs(d)>50)d<0?r.next():r.prev()});
+    r.on('keyup',e=>{if(e.key==='ArrowRight')r.next();if(e.key==='ArrowLeft')r.prev()});
+    try{await r.display(b.epubPos||undefined)}catch(e){await r.display()}
+    if(st)st.textContent=b.epub.name;
+  }catch(e){if(st)st.textContent='Impossible d’ouvrir ce fichier. Il est peut-être protégé (DRM) ou le téléchargement a échoué.'}
+}
+$('#epf').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';const b=V.s==='book'?book():null;if(!f||!b)return;
+  if(!/\.epub$/i.test(f.name))return toast('Choisis un fichier .epub.');
+  if(f.size>5e7)return toast('Fichier trop volumineux (50 Mo maximum).');
+  toast('Envoi de l’EPUB en cours…');
+  const{error}=await sb.storage.from('epubs').upload(epath(b),f,{upsert:true,contentType:'application/epub+zip'});
+  if(error)return toast('Envoi impossible : '+error.message);
+  b.epub={name:f.name};b.epubPos='';pb(b);if(V.s==='book'&&V.b===b.id)render();toast('EPUB ajouté.');
+});
+document.addEventListener('keyup',e=>{if(RD){if(e.key==='ArrowRight')RD.r.next();if(e.key==='ArrowLeft')RD.r.prev()}});
 function cover(b,badge){return `<div class="cv" style="background:${b.color}">${badge?'<span class="badge">En cours</span>':''}${b.cover?`<img src="${b.cover}" alt="Couverture de ${esc(b.title)}">`:`<b>${esc(b.title)}</b><i>${esc(b.author)}</i>`}</div>`}
 const EN='En cours de lecture';
 function groups(){
@@ -323,13 +367,20 @@ function rend(){
     a.innerHTML=`<h1>Ma bibliothèque</h1><p class="sub">${(n=>`${n} livre${n>1?'s':''} lu${n>1?'s':''}`)(D.books.filter(b=>b.date).length)}${D.books.some(b=>!b.date)?` · ${D.books.filter(b=>!b.date).length} en cours`:''} · <span class="ui">${esc(sync||'Connexion…')}</span> · <button class="lnk" data-a="out">Se déconnecter</button></p>${stats()}
     <div class="bar"><div class="seg">${seg}</div><div><button class="btn" data-a="exp">Sauvegarder</button> <button class="btn" data-a="imp">Importer</button> <button class="btn p" data-a="add">Ajouter un livre</button></div></div>`+
     (D.books.length?groups().map(([g,l])=>`<h2>${esc(g)}</h2><div class="shelf">${l.map(b=>`<button class="bk" data-a="open" data-id="${b.id}" style="--bc:${b.color}">${cover(b,G!=='date'&&!b.date)}<small>${esc(b.title)}<br>${esc(b.author)}${b.rating?`<br><span class="hearts">${hearts(b.rating)}</span>`:''}</small></button>`).join('')}</div>`).join(''):`<div class="empty">Ta bibliothèque est vide. Ajoute ton premier livre pour commencer ton carnet.</div>`);
+  }else if(V.s==='read'){
+    const b=book();document.documentElement.style.setProperty('--bc',b.color);
+    a.innerHTML=`<button class="back" data-a="openb">‹ ${esc(b.title)}</button>
+    <div class="bar"><span class="st" id="rs">Chargement…</span><div><button class="btn" data-a="fs" data-v="-10" aria-label="Réduire le texte">A−</button> <button class="btn" data-a="fs" data-v="10" aria-label="Agrandir le texte">A+</button></div></div>
+    <div id="rd"></div>
+    <div class="nav"><button class="btn" data-a="rprev">‹ Page précédente</button><button class="btn p" data-a="rnext">Page suivante ›</button></div>`;
   }else if(V.s==='book'){
     const b=book(),n=b.chapters.filter(filled).length;
     document.documentElement.style.setProperty('--bc',b.color);
     a.innerHTML=`<button class="back" data-a="home">‹ Bibliothèque</button>
     <div class="hero">${cover(b)}<div style="flex:1;min-width:200px"><h1>${esc(b.title)}</h1><p class="sub">${esc(b.author)}${b.genre?' · '+esc(b.genre):''}${dates(b)}</p>
     <div class="prog"><span style="width:${b.chapters.length?n/b.chapters.length*100:0}%"></span></div><p class="sub ui" style="font-size:.85rem">${n} chapitre${n>1?'s':''} annoté${n>1?'s':''} sur ${b.chapters.length}</p>
-    <button class="btn" data-a="edit">Modifier</button> <button class="btn" data-a="del">Supprimer</button></div></div>
+    <button class="btn" data-a="edit">Modifier</button> <button class="btn" data-a="del">Supprimer</button>
+    <div style="margin-top:12px">${b.epub?`<button class="btn" data-a="readepub">Lire l’EPUB</button> <button class="btn" data-a="rmepub">Supprimer l’EPUB</button><p class="sub ui" style="font-size:.8rem;margin:6px 0 0">${esc(b.epub.name)}</p>`:`<button class="btn" data-a="addepub">Ajouter un EPUB</button>`}</div></div></div>
     <h2>Chapitres et parties</h2>
     ${b.chapters.length?`<div class="tiles">${b.chapters.map(c=>`<div class="tile ${filled(c)?'on':''}"><button class="go" data-a="chap" data-id="${c.id}">${esc(c.title)}<small>${c.mood?hearts(c.mood)+' · ':''}${c.sum?esc(c.sum.slice(0,60))+(c.sum.length>60?'…':''):filled(c)?'Notes écrites':'À annoter'}</small></button><button class="x" data-a="rmch" data-id="${c.id}" aria-label="Supprimer ${esc(c.title)}">✕</button></div>`).join('')}</div>`:`<div class="empty">Aucun chapitre pour l'instant.</div>`}
     <div class="row"><input type="text" id="nch" placeholder="Nouveau chapitre ou partie" aria-label="Nouveau chapitre"><button class="btn p" data-a="addch">Ajouter</button></div>
@@ -382,6 +433,7 @@ function form(b){
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,id=t.dataset.id;flush();
+  if(RD&&!['rprev','rnext','fs'].includes(a))closeReader();
   if(a==='grp'){anim=true;G=t.dataset.k;try{localStorage.setItem('carnet-g',G)}catch(x){}}
   else if(a==='add')return form();
   else if(a==='edit')return form(book());
@@ -394,12 +446,19 @@ document.addEventListener('click',e=>{
   else if(a==='rate'){const b=book();b.rating=b.rating===+t.dataset.v?0:+t.dataset.v;pb(b);document.querySelectorAll('[data-a=rate]').forEach(x=>x.setAttribute('aria-pressed',b.rating===+x.dataset.v));return}
   else if(a==='addch'){const v=$('#nch').value.trim();if(!v)return;const b=book(),c={id:uid(),title:v,mood:0,sum:'',chars:'',quotes:''};b.chapters.push(c);pc(b,c)}
   else if(a==='rmch'){const b=book(),c=b.chapters.find(x=>x.id===id);return ask(`Supprimer « ${c.title} » et ses notes ?`,()=>{b.chapters=b.chapters.filter(x=>x!==c);pdel('c-'+id);b.chapters.forEach(x=>pc(b,x));render()})}
-  else if(a==='del'){const b=book();return ask(`Supprimer « ${b.title} » et toutes ses notes ?`,()=>{D.books=D.books.filter(x=>x!==b);pdel('b-'+b.id);b.chapters.forEach(c=>pdel('c-'+c.id));V={s:'shelf'};anim=true;local();render()})}
+  else if(a==='del'){const b=book();return ask(`Supprimer « ${b.title} » et toutes ses notes ?`,()=>{if(b.epub)sb.storage.from('epubs').remove([epath(b)]).catch(()=>{});D.books=D.books.filter(x=>x!==b);pdel('b-'+b.id);b.chapters.forEach(c=>pdel('c-'+c.id));V={s:'shelf'};anim=true;local();render()})}
   else if(a==='yes'){$('#dlg').close();const f=P;P=null;return f&&f()}
   else if(a==='imp')return $('#imp').click();
+  else if(a==='addepub')return $('#epf').click();
+  else if(a==='readepub'){V={s:'read',b:V.b};anim=true}
+  else if(a==='rprev'){if(RD)RD.r.prev();return}
+  else if(a==='rnext'){if(RD)RD.r.next();return}
+  else if(a==='fs'){FS=Math.max(70,Math.min(220,FS+ +t.dataset.v));try{localStorage.setItem('carnet-fs',FS)}catch(x){}if(RD)RD.r.themes.fontSize(FS+'%');return}
+  else if(a==='rmepub'){const b=book();return ask('Supprimer l’EPUB « '+b.epub.name+' » de ton compte ? Le fichier est effacé définitivement, tes notes sont conservées.',async()=>{const{error}=await sb.storage.from('epubs').remove([epath(b)]);if(error)return toast('Suppression impossible : '+error.message);b.epub=null;b.epubPos='';pb(b);render();toast('EPUB supprimé.')})}
   else if(a==='out'){return (ED.size||DEL.size||FAIL.size)?ask('Des modifications ne sont pas encore envoyées sur ton compte. Si tu te déconnectes maintenant, elles seront perdues. Continuer ?',doOut):doOut()}
   else if(a==='exp'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));l.download='carnet-de-lecture.json';l.click();return}
   render();if(a==='addch'){const n=$('#nch');if(n)n.focus()}
+  if(a==='readepub')startReader();
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.isComposing&&e.target.id==='nch'){e.preventDefault();const b=document.querySelector('[data-a="addch"]');if(b)b.click()}
