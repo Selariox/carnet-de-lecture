@@ -39,6 +39,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .cv b{font:700 1rem/1.15 'Fraunces',serif}.cv i{font-size:.78rem;opacity:.9}
 .bk small{display:block;margin-top:9px;color:var(--mute);font:.8rem/1.3 'Instrument Sans',sans-serif}
 .bk .hearts{color:var(--bc)}
+.badge{position:absolute;top:8px;right:8px;z-index:1;background:rgba(0,0,0,.68);color:#fff;font:600 .68rem/1 'Instrument Sans',sans-serif;padding:4px 8px;border-radius:99px}
 .empty{border:2px dashed var(--line);border-radius:16px;padding:36px;text-align:center;color:var(--mute)}
 .back{background:none;border:0;color:var(--acc);cursor:pointer;padding:4px 0;margin-bottom:8px;font-weight:600}
 .hero{background:linear-gradient(135deg,var(--bc),color-mix(in srgb,var(--bc) 55%,#000));color:#fff;border-radius:20px;padding:26px;display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap}
@@ -249,7 +250,7 @@ function importData(txt){
   src.forEach(ib=>{
     if(!ib||!ib.title)return;
     let b=D.books.find(x=>x.id===ib.id);
-    if(!b){b={id:ib.id||uid(),added:ib.added||0,title:ib.title,author:ib.author||'',genre:ib.genre||'',date:ib.date||'',cover:ib.cover||'',color:ib.color||COL[D.books.length%COL.length],rating:ib.rating||0,review:ib.review||'',chapters:[]};D.books.push(b);pb(b);nbk++}
+    if(!b){b={id:ib.id||uid(),added:ib.added||0,started:ib.started||'',title:ib.title,author:ib.author||'',genre:ib.genre||'',date:ib.date||'',cover:ib.cover||'',color:ib.color||COL[D.books.length%COL.length],rating:ib.rating||0,review:ib.review||'',chapters:[]};D.books.push(b);pb(b);nbk++}
     (ib.chapters||[]).forEach(ic=>{
       if(b.chapters.some(x=>x.id===ic.id))return;
       const leg=[['ideas','Idées clés'],['q','Questions'],['notes','Notes'],['text','Notes']].filter(([k])=>ic[k]).map(([k,t])=>`${t} :\n${ic[k]}`).join('\n\n');
@@ -260,7 +261,14 @@ function importData(txt){
   local();anim=true;render();
   toast(nbk||nch?`Importé : ${nbk} livre${nbk>1?'s':''}, ${nch} chapitre${nch>1?'s':''}.`:'Rien de nouveau à importer : tout était déjà présent.');
 }
-function cover(b){return `<div class="cv" style="background:${b.color}">${b.cover?`<img src="${b.cover}" alt="Couverture de ${esc(b.title)}">`:`<b>${esc(b.title)}</b><i>${esc(b.author)}</i>`}</div>`}
+const fd=d=>new Date(d).toLocaleDateString('fr-FR',{timeZone:'UTC'});
+function dates(b){
+  if(b.started&&b.date){const n=Math.round((Date.parse(b.date)-Date.parse(b.started))/864e5);return ' · lu du '+fd(b.started)+' au '+fd(b.date)+(n>=0?(n?` (en ${n} jour${n>1?'s':''})`:' (en une journée)'):'')}
+  if(b.started)return ' · commencé le '+fd(b.started);
+  if(b.date)return ' · lu le '+fd(b.date);
+  return '';
+}
+function cover(b,badge){return `<div class="cv" style="background:${b.color}">${badge?'<span class="badge">En cours</span>':''}${b.cover?`<img src="${b.cover}" alt="Couverture de ${esc(b.title)}">`:`<b>${esc(b.title)}</b><i>${esc(b.author)}</i>`}</div>`}
 const EN='En cours de lecture';
 function groups(){
   const k={date:b=>b.date?b.date.slice(0,4):EN,author:b=>b.author||'Auteur inconnu',genre:b=>b.genre||'Sans genre',alpha:b=>(b.title[0]||'#').toUpperCase()}[G];
@@ -314,12 +322,12 @@ function rend(){
     const seg=[['date','Ordre de lecture'],['author','Auteur'],['genre','Genre'],['alpha','A–Z']].map(([k,l])=>`<button data-a="grp" data-k="${k}" aria-pressed="${G===k}">${l}</button>`).join('');
     a.innerHTML=`<h1>Ma bibliothèque</h1><p class="sub">${(n=>`${n} livre${n>1?'s':''} lu${n>1?'s':''}`)(D.books.filter(b=>b.date).length)}${D.books.some(b=>!b.date)?` · ${D.books.filter(b=>!b.date).length} en cours`:''} · <span class="ui">${esc(sync||'Connexion…')}</span> · <button class="lnk" data-a="out">Se déconnecter</button></p>${stats()}
     <div class="bar"><div class="seg">${seg}</div><div><button class="btn" data-a="exp">Sauvegarder</button> <button class="btn" data-a="imp">Importer</button> <button class="btn p" data-a="add">Ajouter un livre</button></div></div>`+
-    (D.books.length?groups().map(([g,l])=>`<h2>${esc(g)}</h2><div class="shelf">${l.map(b=>`<button class="bk" data-a="open" data-id="${b.id}" style="--bc:${b.color}">${cover(b)}<small>${esc(b.title)}<br>${esc(b.author)}${b.rating?`<br><span class="hearts">${hearts(b.rating)}</span>`:''}</small></button>`).join('')}</div>`).join(''):`<div class="empty">Ta bibliothèque est vide. Ajoute ton premier livre pour commencer ton carnet.</div>`);
+    (D.books.length?groups().map(([g,l])=>`<h2>${esc(g)}</h2><div class="shelf">${l.map(b=>`<button class="bk" data-a="open" data-id="${b.id}" style="--bc:${b.color}">${cover(b,G!=='date'&&!b.date)}<small>${esc(b.title)}<br>${esc(b.author)}${b.rating?`<br><span class="hearts">${hearts(b.rating)}</span>`:''}</small></button>`).join('')}</div>`).join(''):`<div class="empty">Ta bibliothèque est vide. Ajoute ton premier livre pour commencer ton carnet.</div>`);
   }else if(V.s==='book'){
     const b=book(),n=b.chapters.filter(filled).length;
     document.documentElement.style.setProperty('--bc',b.color);
     a.innerHTML=`<button class="back" data-a="home">‹ Bibliothèque</button>
-    <div class="hero">${cover(b)}<div style="flex:1;min-width:200px"><h1>${esc(b.title)}</h1><p class="sub">${esc(b.author)}${b.genre?' · '+esc(b.genre):''}${b.date?' · lu le '+new Date(b.date).toLocaleDateString('fr-FR'):''}</p>
+    <div class="hero">${cover(b)}<div style="flex:1;min-width:200px"><h1>${esc(b.title)}</h1><p class="sub">${esc(b.author)}${b.genre?' · '+esc(b.genre):''}${dates(b)}</p>
     <div class="prog"><span style="width:${b.chapters.length?n/b.chapters.length*100:0}%"></span></div><p class="sub ui" style="font-size:.85rem">${n} chapitre${n>1?'s':''} annoté${n>1?'s':''} sur ${b.chapters.length}</p>
     <button class="btn" data-a="edit">Modifier</button> <button class="btn" data-a="del">Supprimer</button></div></div>
     <h2>Chapitres et parties</h2>
@@ -357,14 +365,16 @@ function form(b){
   <label for="t">Titre</label><input type="text" id="t" required value="${esc(b?.title)}">
   <label for="au">Auteur ou autrice</label><input type="text" id="au" value="${esc(b?.author)}">
   <label for="ge">Genre</label><input type="text" id="ge" placeholder="Roman, essai, SF…" value="${esc(b?.genre)}">
+  <label for="ds">Date de début de lecture (facultatif)</label><input type="date" id="ds" value="${esc(b?.started)}">
   <label for="da">Date de fin de lecture</label><input type="date" id="da" value="${esc(b?.date)}">
   <label for="im">Couverture (photo ou image). La couleur du livre s'en inspire.</label><input type="file" id="im" accept="image/*">
   ${b?'':`<label for="cl">Chapitres, un par ligne</label><textarea id="cl" rows="5" placeholder="Partie 1&#10;Chapitre 1&#10;Chapitre 2"></textarea>`}
   <div class="fa"><button type="button" class="btn" data-a="close">Annuler</button><button class="btn p" type="submit">Enregistrer</button></div></form>`;
   d.showModal();
+  const sd=()=>{$('#da').min=$('#ds').value||''};sd();$('#ds').onchange=sd;
   $('#im').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>dom(r.result,(u,c)=>{d.dataset.cover=u;d.dataset.color=c});r.readAsDataURL(f)};
   $('#f').onsubmit=()=>{
-    const v={title:$('#t').value.trim(),author:$('#au').value.trim(),genre:$('#ge').value.trim(),date:$('#da').value,cover:d.dataset.cover,color:d.dataset.color||COL[D.books.length%COL.length]};
+    const v={title:$('#t').value.trim(),author:$('#au').value.trim(),genre:$('#ge').value.trim(),started:$('#ds').value,date:$('#da').value,cover:d.dataset.cover,color:d.dataset.color||COL[D.books.length%COL.length]};
     let nb=b;
     if(b)Object.assign(b,v);else{nb={id:uid(),added:Date.now(),rating:0,review:'',chapters:[],...v};nb.chapters=($('#cl').value.split('\n').map(x=>x.trim()).filter(Boolean)).map(t=>({id:uid(),title:t,mood:0,sum:'',chars:'',quotes:''}));D.books.push(nb)}
     pb(nb);if(!b)nb.chapters.forEach(c=>pc(nb,c));render();
